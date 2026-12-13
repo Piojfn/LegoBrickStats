@@ -576,14 +576,21 @@ public class MainActivity extends Activity {
             LinearLayout qtyBtns = new LinearLayout(MainActivity.this);
             qtyBtns.setOrientation(LinearLayout.HORIZONTAL);
             Button minus = smallButton("－");
+            minus.setFocusable(false);
             minus.setOnClickListener(v -> changeQuantity(b, -1));
             Button plus = smallButton("＋");
+            plus.setFocusable(false);
             plus.setOnClickListener(v -> changeQuantity(b, 1));
             qtyBtns.addView(minus);
             qtyBtns.addView(plus);
             right.addView(qtyBtns);
             row.addView(right);
 
+            row.setOnClickListener(v -> showBrickDetail(b.id));
+            row.setOnLongClickListener(v -> {
+                confirmDelete(b, null);
+                return true;
+            });
             return row;
         }
     }
