@@ -144,6 +144,9 @@ public class MainActivity extends Activity {
     private final List<Brick> items = new ArrayList<>();
     private boolean suppressFilterEvents = false;
 
+    private View rootView;
+    private long currentDetailId = -1;
+
     private String pendingExportFormat = "json";
     private boolean pendingImportReplace = false;
 
@@ -152,7 +155,8 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         initTheme();
         dbHelper = new DbHelper(this);
-        setContentView(buildRootView());
+        rootView = buildRootView();
+        setContentView(rootView);
         refreshAll();
     }
 
@@ -301,7 +305,7 @@ public class MainActivity extends Activity {
         btnRow.addView(moreBtn, weightLp(0.8f));
         root.addView(btnRow);
 
-        TextView hint = text("點一下編輯，長按刪除；用 ＋ / － 快速改數量", 12, colorMuted, false);
+        TextView hint = text("點一下看詳細，長按刪除；用 ＋ / － 快速改數量", 12, colorMuted, false);
         hint.setPadding(dp(14), dp(2), dp(14), dp(4));
         root.addView(hint);
 
@@ -313,9 +317,9 @@ public class MainActivity extends Activity {
         listView.setClipToPadding(false);
         adapter = new BrickAdapter();
         listView.setAdapter(adapter);
-        listView.setOnItemClickListener((parent, view, pos, id) -> showBrickForm(items.get(pos)));
+        listView.setOnItemClickListener((parent, view, pos, id) -> showBrickDetail(items.get(pos).id));
         listView.setOnItemLongClickListener((parent, view, pos, id) -> {
-            confirmDelete(items.get(pos));
+            confirmDelete(items.get(pos), null);
             return true;
         });
         root.addView(listView, new LinearLayout.LayoutParams(
@@ -590,8 +594,173 @@ public class MainActivity extends Activity {
         sb.append(value);
     }
 
+    // ---------- 詳細頁面 ----------
+    private Brick findBrickById(long id) {
+        SQLiteDatabase db = dbHelper.getReadableDatabase();
+        try (Cursor c = db.query("bricks", null, "id=?",
+                new String[]{String.valueOf(id)}, null, null, null)) {
+            return c.moveToFirst() ? readBrick(c) : null;
+        }
+    }
+
+    private void showBrickDetail(long brickId) {
+        Brick b = findBrickById(brickId);
+        if (b == null) {
+            backToList();
+            return;
+        }
+        currentDetailId = brickId;
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(colorBg);
+
+        // 頂欄：返回 + 標題
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setBackgroundColor(COLOR_RED);
+        header.setPadding(dp(8), dp(10), dp(16), dp(10));
+        Button backBtn = actionButton("← 返回", Color.TRANSPARENT, Color.WHITE);
+        backBtn.setOnClickListener(v -> backToList());
+        header.addView(backBtn);
+        TextView headerTitle = text("積木詳細", 20, Color.WHITE, true);
+        headerTitle.setPadding(dp(8), 0, 0, 0);
+        header.addView(headerTitle);
+        root.addView(header);
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(16), dp(16), dp(16), dp(16));
+
+        // 主卡：顏色圓點 + 名稱 + 編號
+        LinearLayout mainCard = new LinearLayout(this);
+        mainCard.setOrientation(LinearLayout.HORIZONTAL);
+        mainCard.setGravity(Gravity.CENTER_VERTICAL);
+        mainCard.setBackground(cardBackground(colorCard));
+        mainCard.setPadding(dp(16), dp(16), dp(16), dp(16));
+        View dot = new View(this);
+        GradientDrawable dotBg = new GradientDrawable();
+        dotBg.setShape(GradientDrawable.OVAL);
+        dotBg.setColor(colorHex(b.color));
+        dotBg.setStroke(dp(1), Color.parseColor("#CCCCCC"));
+        dot.setBackground(dotBg);
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(56), dp(56));
+        dotLp.setMargins(0, 0, dp(16), 0);
+        mainCard.addView(dot, dotLp);
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        titleCol.addView(text(!b.name.isEmpty() ? b.name : b.partNo, 24, colorText, true));
+        if (!b.partNo.isEmpty()) {
+            titleCol.addView(text("零件編號 #" + b.partNo, 14, colorMuted, false));
+        }
+        mainCard.addView(titleCol);
+        content.addView(mainCard);
+
+        // 數量卡
+        LinearLayout qtyCard = new LinearLayout(this);
+        qtyCard.setOrientation(LinearLayout.VERTICAL);
+        qtyCard.setGravity(Gravity.CENTER);
+        qtyCard.setBackground(cardBackground(colorCard));
+        qtyCard.setPadding(dp(16), dp(14), dp(16), dp(14));
+        LinearLayout.LayoutParams qtyCardLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        qtyCardLp.setMargins(0, dp(12), 0, 0);
+        qtyCard.setLayoutParams(qtyCardLp);
+        qtyCard.addView(text("數量", 13, colorMuted, false));
+        LinearLayout qtyRow = new LinearLayout(this);
+        qtyRow.setOrientation(LinearLayout.HORIZONTAL);
+        qtyRow.setGravity(Gravity.CENTER);
+        Button minus = smallButton("－");
+        minus.setTextSize(22);
+        minus.setOnClickListener(v -> {
+            changeQuantity(b, -1);
+            showBrickDetail(brickId);
+        });
+        TextView qtyTv = text(String.valueOf(b.quantity), 40, colorText, true);
+        qtyTv.setPadding(dp(24), 0, dp(24), 0);
+        Button plus = smallButton("＋");
+        plus.setTextSize(22);
+        plus.setOnClickListener(v -> {
+            changeQuantity(b, 1);
+            showBrickDetail(brickId);
+        });
+        qtyRow.addView(minus);
+        qtyRow.addView(qtyTv);
+        qtyRow.addView(plus);
+        qtyCard.addView(qtyRow);
+        content.addView(qtyCard);
+
+        // 資訊卡
+        LinearLayout infoCard = new LinearLayout(this);
+        infoCard.setOrientation(LinearLayout.VERTICAL);
+        infoCard.setBackground(cardBackground(colorCard));
+        infoCard.setPadding(dp(16), dp(8), dp(16), dp(8));
+        LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        infoLp.setMargins(0, dp(12), 0, 0);
+        infoCard.setLayoutParams(infoLp);
+        addDetailRow(infoCard, "類別", b.category);
+        addDetailRow(infoCard, "顏色", b.color);
+        addDetailRow(infoCard, "尺寸", b.size);
+        addDetailRow(infoCard, "存放位置", b.location);
+        addDetailRow(infoCard, "備註", b.note);
+        String updated = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+                .format(new Date(b.updatedAt));
+        addDetailRow(infoCard, "最後更新", updated);
+        content.addView(infoCard);
+
+        // 編輯 / 刪除
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setPadding(0, dp(16), 0, 0);
+        Button editBtn = actionButton("編輯", COLOR_BLUE, Color.WHITE);
+        editBtn.setOnClickListener(v -> showBrickForm(b, () -> showBrickDetail(brickId)));
+        Button deleteBtn = actionButton("刪除", COLOR_RED, Color.WHITE);
+        deleteBtn.setOnClickListener(v -> confirmDelete(b, this::backToList));
+        btnRow.addView(editBtn, weightLp(1f));
+        btnRow.addView(deleteBtn, weightLp(1f));
+        content.addView(btnRow);
+
+        scroll.addView(content);
+        root.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        setContentView(root);
+    }
+
+    private void addDetailRow(LinearLayout parent, String label, String value) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, dp(8), 0, dp(8));
+        TextView labelTv = text(label, 14, colorMuted, false);
+        row.addView(labelTv, new LinearLayout.LayoutParams(dp(96),
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        boolean empty = value == null || value.isEmpty();
+        row.addView(text(empty ? "（未填）" : value, 15,
+                empty ? colorMuted : colorText, false));
+        parent.addView(row);
+    }
+
+    private void backToList() {
+        currentDetailId = -1;
+        setContentView(rootView);
+        refreshAll();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (currentDetailId != -1) {
+            backToList();
+        } else {
+            super.onBackPressed();
+        }
+    }
+
     // ---------- 新增 / 編輯表單 ----------
-    private void showBrickForm(Brick existing) {
+    private void showBrickForm(Brick existing) { showBrickForm(existing, null); }
+
+    private void showBrickForm(Brick existing, Runnable afterSave) {
         boolean isNew = existing == null;
         Brick draft = isNew ? new Brick() : existing;
 
@@ -644,7 +813,7 @@ public class MainActivity extends Activity {
                 .setNegativeButton("取消", null)
                 .setPositiveButton("儲存", null);
         if (!isNew) {
-            builder.setNeutralButton("刪除", (d, w) -> confirmDelete(existing));
+            builder.setNeutralButton("刪除", (d, w) -> confirmDelete(existing, afterSave));
         }
         AlertDialog dialog = builder.create();
         dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
@@ -689,6 +858,7 @@ public class MainActivity extends Activity {
                     }
                     dialog.dismiss();
                     refreshAll();
+                    if (afterSave != null) afterSave.run();
                 }));
         dialog.show();
     }
@@ -731,7 +901,7 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    private void confirmDelete(Brick b) {
+    private void confirmDelete(Brick b, Runnable afterDelete) {
         String label = !b.name.isEmpty() ? b.name : b.partNo;
         new AlertDialog.Builder(this)
                 .setTitle("刪除這筆記錄？")
@@ -740,6 +910,7 @@ public class MainActivity extends Activity {
                     dbHelper.getWritableDatabase().delete("bricks", "id=?",
                             new String[]{String.valueOf(b.id)});
                     refreshAll();
+                    if (afterDelete != null) afterDelete.run();
                     Toast.makeText(this, "已刪除", Toast.LENGTH_SHORT).show();
                 })
                 .setNegativeButton("取消", null)
