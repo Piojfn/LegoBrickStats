@@ -1,0 +1,52 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Fixed sideload signing key, stored as base64 text so it can live in git.
+// This keeps every GitHub Actions build signed with the same key, so new
+// versions install over old ones without uninstalling (and losing data).
+// It is only for personal sideloading, not for Play Store distribution.
+def signingDir = new File(rootDir, 'signing')
+def keystoreFile = new File(signingDir, 'sideload.keystore')
+if (!keystoreFile.exists()) {
+    def b64 = new File(signingDir, 'sideload.keystore.b64').text.replaceAll('\\s', '')
+    keystoreFile.bytes = Base64.decoder.decode(b64)
+}
+
+android {
+    namespace 'com.piojfn.legobrickstats'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.piojfn.legobrickstats'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    signingConfigs {
+        sideload {
+            storeFile keystoreFile
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.sideload
+        }
+        release {
+            signingConfig signingConfigs.sideload
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
