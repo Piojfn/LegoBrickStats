@@ -5,6 +5,8 @@ import android.app.AlertDialog;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
@@ -60,10 +62,15 @@ public class MainActivity extends Activity {
     private static final int COLOR_YELLOW = Color.parseColor("#F2CD37");
     private static final int COLOR_BLUE = Color.parseColor("#0055BF");
     private static final int COLOR_GREEN = Color.parseColor("#237841");
-    private static final int COLOR_BG = Color.parseColor("#F7F3EA");
-    private static final int COLOR_CARD = Color.WHITE;
-    private static final int COLOR_TEXT = Color.parseColor("#1B1B1B");
-    private static final int COLOR_MUTED = Color.parseColor("#6B6B6B");
+    // 外觀色票：依深色/淺色在 onCreate 設定（預設跟隨系統）
+    private int colorBg;
+    private int colorCard;
+    private int colorText;
+    private int colorMuted;
+    private int colorChip;
+    private int colorAccentText;
+    private int colorBar;
+    private boolean darkMode;
 
     private static final String[] CATEGORIES = {
             "磚塊 Brick", "平板 Plate", "光面磚 Tile", "斜面 Slope", "圓形/圓柱",
@@ -143,16 +150,75 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        initTheme();
         dbHelper = new DbHelper(this);
         setContentView(buildRootView());
         refreshAll();
+    }
+
+    /** 外觀模式：system（預設，跟隨系統）/ light / dark，存在 SharedPreferences。 */
+    private String themeMode() {
+        SharedPreferences prefs = getSharedPreferences("settings", MODE_PRIVATE);
+        return prefs.getString("theme_mode", "system");
+    }
+
+    private void initTheme() {
+        String mode = themeMode();
+        boolean systemDark = (getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        darkMode = "dark".equals(mode) || ("system".equals(mode) && systemDark);
+        setTheme(darkMode ? R.style.AppThemeDark : R.style.AppTheme);
+        if (darkMode) {
+            colorBg = Color.parseColor("#171512");
+            colorCard = Color.parseColor("#26231F");
+            colorText = Color.parseColor("#F5F0E6");
+            colorMuted = Color.parseColor("#B8B0A0");
+            colorChip = Color.parseColor("#3A352C");
+            colorAccentText = Color.parseColor("#FF8A75");
+            colorBar = Color.parseColor("#64B5F6");
+        } else {
+            colorBg = Color.parseColor("#F7F3EA");
+            colorCard = Color.WHITE;
+            colorText = Color.parseColor("#1B1B1B");
+            colorMuted = Color.parseColor("#6B6B6B");
+            colorChip = Color.parseColor("#EFE7D6");
+            colorAccentText = COLOR_RED;
+            colorBar = COLOR_BLUE;
+        }
+    }
+
+    private String themeModeLabel() {
+        switch (themeMode()) {
+            case "light": return "淺色";
+            case "dark": return "深色";
+            default: return "跟隨系統";
+        }
+    }
+
+    private void showThemeDialog() {
+        String[] labels = {"跟隨系統（預設）", "淺色", "深色"};
+        String[] values = {"system", "light", "dark"};
+        int checked = 0;
+        for (int i = 0; i < values.length; i++) {
+            if (values[i].equals(themeMode())) checked = i;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("外觀")
+                .setSingleChoiceItems(labels, checked, (d, which) -> {
+                    getSharedPreferences("settings", MODE_PRIVATE).edit()
+                            .putString("theme_mode", values[which]).apply();
+                    d.dismiss();
+                    recreate();
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     // ---------- 主畫面 ----------
     private View buildRootView() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(COLOR_BG);
+        root.setBackgroundColor(colorBg);
 
         // 標題列
         LinearLayout header = new LinearLayout(this);
@@ -178,8 +244,10 @@ public class MainActivity extends Activity {
         // 搜尋
         searchEt = new EditText(this);
         searchEt.setHint("搜尋名稱、編號、顏色、位置…");
+        searchEt.setTextColor(colorText);
+        searchEt.setHintTextColor(colorMuted);
         searchEt.setSingleLine(true);
-        searchEt.setBackground(cardBackground(Color.WHITE));
+        searchEt.setBackground(cardBackground(colorCard));
         searchEt.setPadding(dp(12), dp(10), dp(12), dp(10));
         LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -224,7 +292,7 @@ public class MainActivity extends Activity {
         exportBtn.setOnClickListener(v -> showExportDialog());
         Button importBtn = actionButton("匯入", Color.parseColor("#555555"), Color.WHITE);
         importBtn.setOnClickListener(v -> showImportDialog());
-        Button moreBtn = actionButton("更多", Color.parseColor("#E8E0CF"), COLOR_TEXT);
+        Button moreBtn = actionButton("更多", colorChip, colorText);
         moreBtn.setOnClickListener(v -> showMoreDialog());
         btnRow.addView(addBtn, weightLp(1.2f));
         btnRow.addView(statsBtn, weightLp(1f));
@@ -233,7 +301,7 @@ public class MainActivity extends Activity {
         btnRow.addView(moreBtn, weightLp(0.8f));
         root.addView(btnRow);
 
-        TextView hint = text("點一下編輯，長按刪除；用 ＋ / － 快速改數量", 12, COLOR_MUTED, false);
+        TextView hint = text("點一下編輯，長按刪除；用 ＋ / － 快速改數量", 12, colorMuted, false);
         hint.setPadding(dp(14), dp(2), dp(14), dp(4));
         root.addView(hint);
 
@@ -254,13 +322,13 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         // 空狀態
-        emptyTv = text("", 15, COLOR_MUTED, false);
+        emptyTv = text("", 15, colorMuted, false);
         emptyTv.setGravity(Gravity.CENTER);
         emptyTv.setPadding(dp(16), dp(16), dp(16), dp(8));
         emptyTv.setVisibility(View.GONE);
         root.addView(emptyTv);
 
-        sampleBtn = actionButton("先載入範例資料看看", COLOR_YELLOW, COLOR_TEXT);
+        sampleBtn = actionButton("先載入範例資料看看", COLOR_YELLOW, colorText);
         LinearLayout.LayoutParams sampleLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sampleLp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -281,11 +349,11 @@ public class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER);
-        card.setBackground(cardBackground(COLOR_CARD));
+        card.setBackground(cardBackground(colorCard));
         card.setPadding(dp(4), dp(8), dp(4), dp(8));
-        TextView value = text("0", 20, COLOR_TEXT, true);
+        TextView value = text("0", 20, colorText, true);
         value.setGravity(Gravity.CENTER);
-        TextView name = text(label, 12, COLOR_MUTED, false);
+        TextView name = text(label, 12, colorMuted, false);
         name.setGravity(Gravity.CENTER);
         card.addView(value);
         card.addView(name);
@@ -457,7 +525,7 @@ public class MainActivity extends Activity {
             LinearLayout row = new LinearLayout(MainActivity.this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setBackground(cardBackground(COLOR_CARD));
+            row.setBackground(cardBackground(colorCard));
             row.setPadding(dp(12), dp(10), dp(12), dp(10));
 
             // 顏色圓點
@@ -476,13 +544,13 @@ public class MainActivity extends Activity {
             middle.setOrientation(LinearLayout.VERTICAL);
             String titleText = !b.name.isEmpty() ? b.name : b.partNo;
             if (!b.partNo.isEmpty() && !b.name.isEmpty()) titleText += "  #" + b.partNo;
-            middle.addView(text(titleText, 16, COLOR_TEXT, true));
+            middle.addView(text(titleText, 16, colorText, true));
 
             StringBuilder meta = new StringBuilder();
             appendMeta(meta, b.color);
             appendMeta(meta, b.size);
             appendMeta(meta, b.category);
-            if (meta.length() > 0) middle.addView(text(meta.toString(), 13, COLOR_MUTED, false));
+            if (meta.length() > 0) middle.addView(text(meta.toString(), 13, colorMuted, false));
 
             StringBuilder extra = new StringBuilder();
             if (!b.location.isEmpty()) extra.append("📍 ").append(b.location);
@@ -490,7 +558,7 @@ public class MainActivity extends Activity {
                 if (extra.length() > 0) extra.append("　");
                 extra.append(b.note);
             }
-            if (extra.length() > 0) middle.addView(text(extra.toString(), 12, COLOR_MUTED, false));
+            if (extra.length() > 0) middle.addView(text(extra.toString(), 12, colorMuted, false));
             row.addView(middle, new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -498,7 +566,7 @@ public class MainActivity extends Activity {
             LinearLayout right = new LinearLayout(MainActivity.this);
             right.setOrientation(LinearLayout.VERTICAL);
             right.setGravity(Gravity.CENTER);
-            TextView qty = text(String.valueOf(b.quantity), 20, COLOR_TEXT, true);
+            TextView qty = text(String.valueOf(b.quantity), 20, colorText, true);
             qty.setGravity(Gravity.CENTER);
             right.addView(qty);
             LinearLayout qtyBtns = new LinearLayout(MainActivity.this);
@@ -535,17 +603,17 @@ public class MainActivity extends Activity {
         EditText partNoEt = formField(form, "零件編號（例如：3001，可留空）", draft.partNo);
         EditText sizeEt = formField(form, "尺寸（例如：2x4、1x2，可留空）", draft.size);
 
-        form.addView(text("類別", 13, COLOR_MUTED, false));
+        form.addView(text("類別", 13, colorMuted, false));
         Spinner categorySp = formSpinner(form, CATEGORIES, draft.category);
         EditText customCategoryEt = formField(form, "自訂類別（選「其他」時填）",
                 isPreset(CATEGORIES, draft.category) ? "" : draft.category);
 
-        form.addView(text("顏色", 13, COLOR_MUTED, false));
+        form.addView(text("顏色", 13, colorMuted, false));
         Spinner colorSp = formSpinner(form, COLORS, draft.color);
         EditText customColorEt = formField(form, "自訂顏色（選「其他」時填）",
                 isPreset(COLORS, draft.color) ? "" : draft.color);
 
-        form.addView(text("數量", 13, COLOR_MUTED, false));
+        form.addView(text("數量", 13, colorMuted, false));
         LinearLayout qtyRow = new LinearLayout(this);
         qtyRow.setOrientation(LinearLayout.HORIZONTAL);
         qtyRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -714,7 +782,7 @@ public class MainActivity extends Activity {
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(16), dp(8), dp(16), dp(8));
 
-        content.addView(text("總共 " + total + " 塊", 18, COLOR_TEXT, true));
+        content.addView(text("總共 " + total + " 塊", 18, colorText, true));
         addStatsSection(content, "依顏色", "color", total);
         addStatsSection(content, "依類別", "category", total);
         addStatsSection(content, "數量最多的零件", null, total);
@@ -730,7 +798,7 @@ public class MainActivity extends Activity {
 
     private void addStatsSection(LinearLayout content, String title,
                                  String groupColumn, long total) {
-        TextView heading = text(title, 15, COLOR_RED, true);
+        TextView heading = text(title, 15, colorAccentText, true);
         heading.setPadding(0, dp(14), 0, dp(6));
         content.addView(heading);
 
@@ -761,7 +829,7 @@ public class MainActivity extends Activity {
             LinearLayout line = new LinearLayout(this);
             line.setOrientation(LinearLayout.HORIZONTAL);
             line.setGravity(Gravity.CENTER_VERTICAL);
-            TextView labelTv = text(row[0], 13, COLOR_TEXT, false);
+            TextView labelTv = text(row[0], 13, colorText, false);
             labelTv.setSingleLine(true);
             line.addView(labelTv, new LinearLayout.LayoutParams(dp(96),
                     ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -770,7 +838,7 @@ public class MainActivity extends Activity {
             barWrap.setOrientation(LinearLayout.HORIZONTAL);
             View bar = new View(this);
             GradientDrawable barBg = new GradientDrawable();
-            barBg.setColor("color".equals(groupColumn) ? colorHex(row[0]) : COLOR_BLUE);
+            barBg.setColor("color".equals(groupColumn) ? colorHex(row[0]) : colorBar);
             barBg.setCornerRadius(dp(4));
             bar.setBackground(barBg);
             barWrap.addView(bar, new LinearLayout.LayoutParams(0, dp(14),
@@ -782,7 +850,7 @@ public class MainActivity extends Activity {
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
             TextView qtyTv = text(qty + "（" + String.format(Locale.US, "%.1f", pct) + "%）",
-                    12, COLOR_MUTED, false);
+                    12, colorMuted, false);
             qtyTv.setPadding(dp(8), 0, 0, 0);
             line.addView(qtyTv);
             line.setPadding(0, dp(3), 0, dp(3));
@@ -792,15 +860,17 @@ public class MainActivity extends Activity {
 
     // ---------- 更多 ----------
     private void showMoreDialog() {
-        String[] options = {"載入範例資料", "清空全部資料", "關於這個 App"};
+        String[] options = {"外觀：" + themeModeLabel(), "載入範例資料", "清空全部資料", "關於這個 App"};
         new AlertDialog.Builder(this)
                 .setTitle("更多")
                 .setItems(options, (d, which) -> {
                     if (which == 0) {
+                        showThemeDialog();
+                    } else if (which == 1) {
                         insertSamples();
                         refreshAll();
                         Toast.makeText(this, "已載入範例資料", Toast.LENGTH_SHORT).show();
-                    } else if (which == 1) {
+                    } else if (which == 2) {
                         new AlertDialog.Builder(this)
                                 .setTitle("清空全部資料？")
                                 .setMessage("所有積木記錄都會被刪掉，無法復原。建議先匯出 JSON 備份。")
@@ -813,7 +883,7 @@ public class MainActivity extends Activity {
                                 .show();
                     } else {
                         new AlertDialog.Builder(this)
-                                .setTitle("樂高積木統計 v1.0.0")
+                                .setTitle("樂高積木統計 v" + versionName())
                                 .setMessage("記錄你的樂高積木庫存：零件編號、顏色、尺寸、數量、存放位置，" +
                                         "並自動統計總片數與顏色/類別分布。\n\n" +
                                         "資料只存在這支手機裡，不會上傳。換手機前請先用「匯出」存一份 JSON 備份，" +
@@ -997,6 +1067,14 @@ public class MainActivity extends Activity {
         return arr.length();
     }
 
+    private String versionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     // ---------- 小工具 ----------
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
@@ -1043,8 +1121,8 @@ public class MainActivity extends Activity {
         btn.setText(label);
         btn.setTextSize(16);
         btn.setAllCaps(false);
-        btn.setTextColor(COLOR_TEXT);
-        btn.setBackground(cardBackground(Color.parseColor("#EFE7D6")));
+        btn.setTextColor(colorText);
+        btn.setBackground(cardBackground(colorChip));
         btn.setPadding(dp(10), dp(2), dp(10), dp(2));
         btn.setMinWidth(0);
         btn.setMinimumWidth(0);
@@ -1057,7 +1135,7 @@ public class MainActivity extends Activity {
 
     private Spinner makeSpinner(LinearLayout parent, float weight) {
         Spinner spinner = new Spinner(this);
-        spinner.setBackground(cardBackground(Color.WHITE));
+        spinner.setBackground(cardBackground(colorCard));
         spinner.setPadding(dp(6), dp(4), dp(6), dp(4));
         LinearLayout.LayoutParams lp = weightLp(weight);
         parent.addView(spinner, lp);
